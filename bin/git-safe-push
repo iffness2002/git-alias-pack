@@ -1,0 +1,54 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'EOF'
+usage: git-safe-push [--dry-run] [--help] [git push options]
+
+Refuses --force and -f. Real pushes add --force-with-lease.
+Branches main and master need ALLOW_PROTECTED=1.
+EOF
+}
+
+dry_run=0
+for arg in "$@"; do
+    case "$arg" in
+        --force|-f)
+            echo "git-safe-push: refusing $arg; use --force-with-lease" >&2
+            exit 2
+            ;;
+        --dry-run)
+            dry_run=1
+            ;;
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        --)
+            break
+            ;;
+    esac
+done
+
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+case "${branch:-}" in
+    main|master)
+        if [ "${ALLOW_PROTECTED:-0}" != "1" ]; then
+            echo "git-safe-push: refusing protected branch $branch" >&2
+            exit 3
+        fi
+        ;;
+esac
+
+if [ "$dry_run" -eq 1 ]; then
+    printf 'dry run: git push --force-with-lease'
+    for arg in "$@"; do
+        if [ "$arg" != "--dry-run" ]; then
+            printf ' %s' "$arg"
+        fi
+    done
+    printf '\n'
+    exit 0
+fi
+
+exec git push --force-with-lease "$@"
